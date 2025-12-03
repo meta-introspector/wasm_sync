@@ -4,8 +4,8 @@ use std::hint::*;
 use std::marker::*;
 use std::mem::*;
 use std::panic::*;
-use std::sync::*;
 use std::sync::atomic::*;
+use std::sync::*;
 use std::time::*;
 
 /// Whether this thread is allowed to block and use synchronization primitives.
@@ -59,7 +59,7 @@ fn can_block() -> bool {
 #[repr(transparent)]
 pub struct Condvar {
     /// The backing condition variable.
-    inner: std::sync::Condvar
+    inner: std::sync::Condvar,
 }
 
 impl Condvar {
@@ -71,7 +71,9 @@ impl Condvar {
     #[must_use]
     #[inline]
     pub const fn new() -> Condvar {
-        Condvar { inner: std::sync::Condvar::new() }
+        Condvar {
+            inner: std::sync::Condvar::new(),
+        }
     }
 
     /// Blocks the current thread until this condition variable receives a
@@ -101,12 +103,10 @@ impl Condvar {
     pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>> {
         if can_block() {
             self.inner.wait(guard)
-        }
-        else {
+        } else {
             Self::guard_to_mutex(guard).lock()
         }
     }
-    
 
     /// Blocks the current thread until this condition variable receives a
     /// notification and the provided condition is false.
@@ -157,7 +157,10 @@ impl Condvar {
     /// Like `wait`, the lock specified will be re-acquired when this function
     /// returns, regardless of whether the timeout elapsed or not.
     #[allow(deprecated)]
-    #[deprecated(since = "1.6.0", note = "replaced by `std::sync::Condvar::wait_timeout`")]
+    #[deprecated(
+        since = "1.6.0",
+        note = "replaced by `std::sync::Condvar::wait_timeout`"
+    )]
     pub fn wait_timeout_ms<'a, T>(
         &self,
         guard: MutexGuard<'a, T>,
@@ -166,9 +169,11 @@ impl Condvar {
         unsafe {
             if can_block() {
                 self.inner.wait_timeout_ms(guard, ms)
-            }
-            else {
-                Self::guard_to_mutex(guard).lock().map(|guard| (guard, false)).map_err(|poison| transmute((poison.into_inner(), false)))
+            } else {
+                Self::guard_to_mutex(guard)
+                    .lock()
+                    .map(|guard| (guard, false))
+                    .map_err(|poison| transmute((poison.into_inner(), false)))
             }
         }
     }
@@ -206,9 +211,11 @@ impl Condvar {
         unsafe {
             if can_block() {
                 self.inner.wait_timeout(guard, dur)
-            }
-            else {
-                Self::guard_to_mutex(guard).lock().map(|guard| (guard, Self::FALSE_TIMEOUT_RESULT)).map_err(|poison| transmute((poison.into_inner(), Self::FALSE_TIMEOUT_RESULT)))
+            } else {
+                Self::guard_to_mutex(guard)
+                    .lock()
+                    .map(|guard| (guard, Self::FALSE_TIMEOUT_RESULT))
+                    .map_err(|poison| transmute((poison.into_inner(), Self::FALSE_TIMEOUT_RESULT)))
             }
         }
     }
@@ -243,9 +250,11 @@ impl Condvar {
         unsafe {
             if can_block() {
                 self.inner.wait_timeout_while(guard, dur, condition)
-            }
-            else {
-                Self::guard_to_mutex(guard).lock().map(|guard| (guard, Self::FALSE_TIMEOUT_RESULT)).map_err(|poison| transmute((poison.into_inner(), Self::FALSE_TIMEOUT_RESULT)))
+            } else {
+                Self::guard_to_mutex(guard)
+                    .lock()
+                    .map(|guard| (guard, Self::FALSE_TIMEOUT_RESULT))
+                    .map_err(|poison| transmute((poison.into_inner(), Self::FALSE_TIMEOUT_RESULT)))
             }
         }
     }
@@ -274,9 +283,7 @@ impl Condvar {
 
     /// Releases the guard and returns a reference to the underlying mutex.
     fn guard_to_mutex<T: ?Sized>(guard: MutexGuard<T>) -> &Mutex<T> {
-        unsafe {
-            transmute::<_, &&Mutex<T>>(&guard)
-        }
+        unsafe { transmute::<_, &&Mutex<T>>(&guard) }
     }
 }
 
@@ -309,14 +316,16 @@ impl Condvar {
 #[repr(transparent)]
 pub struct Mutex<T: ?Sized> {
     /// The backing mutex.
-    inner: std::sync::Mutex<T>
+    inner: std::sync::Mutex<T>,
 }
 
 impl<T> Mutex<T> {
     /// Creates a new mutex in an unlocked state ready for use.
     #[inline]
     pub const fn new(t: T) -> Mutex<T> {
-        Mutex { inner: std::sync::Mutex::new(t) }
+        Mutex {
+            inner: std::sync::Mutex::new(t),
+        }
     }
 }
 
@@ -344,13 +353,12 @@ impl<T: ?Sized> Mutex<T> {
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
         if can_block() {
             self.inner.lock()
-        }
-        else {
+        } else {
             loop {
                 match self.inner.try_lock() {
                     Ok(guard) => return Ok(guard),
-                    Err(TryLockError::WouldBlock) => {},
-                    Err(TryLockError::Poisoned(err)) => return Err(err)
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Poisoned(err)) => return Err(err),
                 }
             }
         }
@@ -391,7 +399,7 @@ impl<T: ?Sized> Mutex<T> {
     /// *guard += 20;
     /// Mutex::unlock(guard);
     /// ```
-    /// 
+    ///
     #[cfg(feature = "mutex_unlock")]
     pub fn unlock(guard: MutexGuard<'_, T>) {
         std::sync::Mutex::unlock(guard);
@@ -501,7 +509,7 @@ impl<T> From<T> for Mutex<T> {
 #[repr(transparent)]
 pub struct RwLock<T: ?Sized> {
     /// The backing lock.
-    inner: std::sync::RwLock<T>
+    inner: std::sync::RwLock<T>,
 }
 
 impl<T> RwLock<T> {
@@ -516,7 +524,9 @@ impl<T> RwLock<T> {
     /// ```
     #[inline]
     pub const fn new(t: T) -> RwLock<T> {
-        RwLock { inner: std::sync::RwLock::new(t) }
+        RwLock {
+            inner: std::sync::RwLock::new(t),
+        }
     }
 }
 
@@ -547,13 +557,12 @@ impl<T: ?Sized> RwLock<T> {
     pub fn read(&self) -> LockResult<RwLockReadGuard<'_, T>> {
         if can_block() {
             self.inner.read()
-        }
-        else {
+        } else {
             loop {
                 match self.inner.try_read() {
                     Ok(guard) => return Ok(guard),
-                    Err(TryLockError::WouldBlock) => {},
-                    Err(TryLockError::Poisoned(err)) => return Err(err)
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Poisoned(err)) => return Err(err),
                 }
             }
         }
@@ -606,13 +615,12 @@ impl<T: ?Sized> RwLock<T> {
     pub fn write(&self) -> LockResult<RwLockWriteGuard<'_, T>> {
         if can_block() {
             self.inner.write()
-        }
-        else {
+        } else {
             loop {
                 match self.inner.try_write() {
                     Ok(guard) => return Ok(guard),
-                    Err(TryLockError::WouldBlock) => {},
-                    Err(TryLockError::Poisoned(err)) => return Err(err)
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Poisoned(err)) => return Err(err),
                 }
             }
         }
@@ -714,10 +722,7 @@ impl<T> From<T> for RwLock<T> {
 ///
 /// static START: Once = ONCE_INIT;
 /// ```
-#[deprecated(
-    since = "1.38.0",
-    note = "the `new` function is now preferred"
-)]
+#[deprecated(since = "1.38.0", note = "the `new` function is now preferred")]
 pub const ONCE_INIT: Once = Once::new();
 
 /// A synchronization primitive which can be used to run a one-time global
@@ -756,13 +761,15 @@ impl Once {
     /// waiting for it to finish.
     const QUEUED: u32 = 3;
     /// Initialization has completed and all future calls should finish immediately.
-    const COMPLETE: u32 = 4; 
+    const COMPLETE: u32 = 4;
 
     /// Creates a new `Once` value.
     #[inline]
     #[must_use]
     pub const fn new() -> Once {
-        Once { inner: std::sync::Once::new() }
+        Once {
+            inner: std::sync::Once::new(),
+        }
     }
 
     /// Performs an initialization routine once and only once. The given closure
@@ -830,8 +837,7 @@ impl Once {
     {
         if can_block() {
             self.inner.call_once(f);
-        }
-        else {
+        } else {
             let mut f = Some(f);
             self.call_spin(false, &mut |_| f.take().unwrap()());
         }
@@ -888,8 +894,7 @@ impl Once {
     {
         if can_block() {
             self.inner.call_once_force(f);
-        }
-        else {
+        } else {
             let mut f = Some(f);
             self.call_spin(true, &mut |p| f.take().unwrap()(p));
         }
@@ -955,17 +960,22 @@ impl Once {
                     }
                     Self::INCOMPLETE | Self::POISONED => {
                         // Try to register the current thread as the one running.
-                        if let Err(new) =
-                            self.state().compare_exchange_weak(state, Self::RUNNING, Ordering::Acquire, Ordering::Acquire)
-                        {
+                        if let Err(new) = self.state().compare_exchange_weak(
+                            state,
+                            Self::RUNNING,
+                            Ordering::Acquire,
+                            Ordering::Acquire,
+                        ) {
                             state = new;
                             continue;
                         }
-    
+
                         // `waiter_queue` will manage other waiting threads, and
                         // wake them up on drop.
-                        let mut waiter_queue =
-                            CompletionGuard { state: self.state(), set_state_on_drop_to: Self::POISONED };
+                        let mut waiter_queue = CompletionGuard {
+                            state: self.state(),
+                            set_state_on_drop_to: Self::POISONED,
+                        };
                         // Run the function, letting it know if we're poisoned or not.
                         let f_state = OnceState {
                             poisoned: state == Self::POISONED,
@@ -979,12 +989,17 @@ impl Once {
                     Self::RUNNING | Self::QUEUED => {
                         // Set the state to QUEUED if it is not already.
                         if state == Self::RUNNING {
-                            if let Err(new) = self.state().compare_exchange_weak(Self::RUNNING, Self::QUEUED, Ordering::Relaxed, Ordering::Acquire) {
+                            if let Err(new) = self.state().compare_exchange_weak(
+                                Self::RUNNING,
+                                Self::QUEUED,
+                                Ordering::Relaxed,
+                                Ordering::Acquire,
+                            ) {
                                 state = new;
                                 continue;
                             }
                         }
-    
+
                         state = self.state().load(Ordering::Acquire);
                     }
                     Self::COMPLETE => return,
@@ -996,9 +1011,7 @@ impl Once {
 
     /// Gets a reference to the inner atomic state backing this once.
     fn state(&self) -> &AtomicU32 {
-        unsafe {
-            transmute(self)
-        }
+        unsafe { transmute(self) }
     }
 }
 
@@ -1017,7 +1030,11 @@ impl<'a> Drop for CompletionGuard<'a> {
             // Use release ordering to propagate changes to all threads checking
             // up on the Once. `memory_atomic_notify` does its own synchronization, hence
             // we do not need `AcqRel`.
-            if self.state.swap(self.set_state_on_drop_to, Ordering::Release) == Once::QUEUED {
+            if self
+                .state
+                .swap(self.set_state_on_drop_to, Ordering::Release)
+                == Once::QUEUED
+            {
                 let view = Int32Array::view_mut_raw(self.state as *const _ as *mut _, 1);
                 let _ = Atomics::notify(&view, 0);
             }
@@ -1317,13 +1334,13 @@ impl<T> OnceLock<T> {
             if let Some(value) = self.get() {
                 return value;
             }
-    
+
             if self.initialize(|| Ok::<T, ()>(f())).is_err() {
                 unreachable_unchecked();
             }
-    
+
             debug_assert!(self.is_initialized());
-    
+
             // SAFETY: The inner value has been initialized
             self.get_unchecked()
         }
@@ -1445,18 +1462,18 @@ impl<T> OnceLock<T> {
         unsafe {
             let mut res: Result<(), E> = Ok(());
             let slot = &self.value;
-    
+
             // Ignore poisoning from other threads
             // If another thread panics, then we'll be able to run our closure
-            self.once.call_once_force(|p| {
-                match f() {
-                    Ok(value) => {
-                        (&mut *slot.get()).write(value);
-                    }
-                    Err(e) => {
-                        res = Err(e);
-                        transmute::<_, &OnceState>(p).set_state_to.set(Once::POISONED);
-                    }
+            self.once.call_once_force(|p| match f() {
+                Ok(value) => {
+                    (&mut *slot.get()).write(value);
+                }
+                Err(e) => {
+                    res = Err(e);
+                    transmute::<_, &OnceState>(p)
+                        .set_state_to
+                        .set(Once::POISONED);
                 }
             });
             res
